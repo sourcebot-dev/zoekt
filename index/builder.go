@@ -27,7 +27,6 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"runtime"
 	"runtime/pprof"
 	"sort"
@@ -347,10 +346,6 @@ func (o *Options) shardName(n int) string {
 }
 
 func (o *Options) shardNameVersion(version, n int) string {
-	return shardName(o.IndexDir, o.shardPrefix(), version, n)
-}
-
-func (o *Options) shardPrefix() string {
 	prefix := o.ShardPrefixOverride // ShardPrefixOverride takes precedence to support custom shard naming strategies
 
 	if prefix == "" {
@@ -363,45 +358,7 @@ func (o *Options) shardPrefix() string {
 		}
 	}
 
-	return prefix
-}
-
-// publishMarker returns the path of the file that exists while Builder.Finish replaces the
-// repository's index files.
-func (o *Options) publishMarker() string {
-	return filepath.Join(o.IndexDir, escapeShardPrefix(o.shardPrefix())+"_publishing")
-}
-
-// PublishIncomplete reports whether a build started to replace the repository's index files and
-// didn't get to the end. The files can then be a mix of two builds, so the metadata of the first
-// shard doesn't describe the index, and only a normal build repairs it.
-func (o *Options) PublishIncomplete() bool {
-	_, err := os.Lstat(o.publishMarker())
-	return !os.IsNotExist(err)
-}
-
-// shardFilesByName returns the repository's shard and .meta files in the index directory, at any
-// shard number. Unlike FindAllShards, it doesn't stop at a gap in the numbers.
-//
-// It only returns files of the format version that a build writes. Shards of another version can
-// be there for an upgrade of the search service, which reads them once it is switched over.
-func (o *Options) shardFilesByName() ([]string, error) {
-	// An empty IndexDir is the working directory, as it is for shardName.
-	entries, err := os.ReadDir(filepath.Clean(o.IndexDir))
-	if err != nil {
-		return nil, err
-	}
-
-	pattern := regexp.MustCompile(fmt.Sprintf(`^%s_v%d\.\d{5,}\.zoekt(\.meta)?$`, regexp.QuoteMeta(escapeShardPrefix(o.shardPrefix())), IndexFormatVersion))
-
-	var paths []string
-	for _, entry := range entries {
-		if pattern.MatchString(entry.Name()) {
-			paths = append(paths, filepath.Join(o.IndexDir, entry.Name()))
-		}
-	}
-
-	return paths, nil
+	return shardName(o.IndexDir, prefix, version, n)
 }
 
 type IndexState string
@@ -414,10 +371,6 @@ const (
 	IndexStateMeta    IndexState = "meta-mismatch"
 	IndexStateContent IndexState = "content-mismatch"
 	IndexStateEqual   IndexState = "equal"
-
-	// IndexStatePublishIncomplete means that Options.PublishIncomplete is true. No shard name is
-	// returned with it.
-	IndexStatePublishIncomplete IndexState = "publish-incomplete"
 )
 
 var readVersions = []struct {
@@ -441,10 +394,6 @@ func (o *Options) IncrementalSkipIndexing() bool {
 // IndexState checks how the index present on disk compares to the build
 // options and returns the IndexState and the name of the first shard.
 func (o *Options) IndexState() (IndexState, string) {
-	if o.PublishIncomplete() {
-		return IndexStatePublishIncomplete, ""
-	}
-
 	// Open the latest version we support that is on disk.
 	fn := o.findShard()
 	if fn == "" {
@@ -706,28 +655,9 @@ func (b *Builder) MarkFileAsChangedOrRemoved(path string) {
 	b.opts.changedOrRemovedFiles = append(b.opts.changedOrRemovedFiles, path)
 }
 
-// Abort discards buffered documents, waits for shard builds in flight and removes their
-// temporary files. It publishes nothing and leaves the index as it was. After Abort, Add and
-// Finish do no further work.
-//
-// It is safe to call Abort() multiple times, and after Finish.
-func (b *Builder) Abort() {
-	b.finishCalled = true
-	b.todo = nil
-	b.building.Wait()
-
-	for tmp := range b.finishedShards {
-		if err := os.Remove(tmp); err != nil && !os.IsNotExist(err) {
-			log.Printf("failed to remove temporary shard %s: %v", tmp, err)
-		}
-	}
-	b.finishedShards = map[string]string{}
-}
-
 // Finish creates a last shard from the buffered documents, and clears
-// stale shards from previous runs. Either Finish or Abort must be called
-// to ensure cleanup. Call Abort, not Finish, if a document couldn't be
-// read: Finish would publish an index without it.
+// stale shards from previous runs. This should always be called, also
+// in failure cases, to ensure cleanup.
 //
 // It is safe to call Finish() multiple times.
 func (b *Builder) Finish() error {
@@ -746,7 +676,11 @@ func (b *Builder) Finish() error {
 	}
 
 	if b.buildError != nil {
-		b.Abort()
+		for tmp := range b.finishedShards {
+			log.Printf("Builder.Finish %s", tmp)
+			os.Remove(tmp)
+		}
+		b.finishedShards = map[string]string{}
 		return b.buildError
 	}
 
@@ -757,8 +691,8 @@ func (b *Builder) Finish() error {
 	oldShards := b.opts.FindAllShards()
 
 	if b.opts.IsDelta {
-		// Delta shard builds need to update FileTombstones and the repository's description for
-		// all existing shards
+		// Delta shard builds need to update FileTombstone and branch commit information for all
+		// existing shards
 		for _, shard := range oldShards {
 			repositories, _, err := ReadMetadataPathAlive(shard)
 			if err != nil {
@@ -801,26 +735,13 @@ func (b *Builder) Finish() error {
 				}
 			}
 
-			if len(repository.FileTombstones) > 0 {
-				filteredTombstones, err := filterShardFileTombstones(shard, repository.FileTombstones)
-				if err != nil {
-					return fmt.Errorf("filtering file tombstones for shard %q: %w", shard, err)
-				}
-				repository.FileTombstones = filteredTombstones
-			}
+			repository.Branches = b.opts.RepositoryDescription.Branches
 
-			// The shard keeps its documents, but it has to describe the repository the way the
-			// shards of this build do. Otherwise its documents stay under the name, visibility
-			// and other settings that the repository had when the shard was built.
-			//
-			// Only what was computed from the shard's own content is kept.
-			updated := b.opts.RepositoryDescription
-			updated.SubRepoMap = repository.SubRepoMap
-			updated.IndexOptions = repository.IndexOptions
-			updated.HasSymbols = repository.HasSymbols
-			updated.FileTombstones = repository.FileTombstones
+			repository.LatestCommitDate = b.opts.RepositoryDescription.LatestCommitDate
 
-			tempPath, finalPath, err := JsonMarshalRepoMetaTemp(shard, &updated)
+			repository.Metadata = b.opts.RepositoryDescription.Metadata
+
+			tempPath, finalPath, err := JsonMarshalRepoMetaTemp(shard, repository)
 			if err != nil {
 				return fmt.Errorf("writing repository metadta for shard %q: %w", shard, err)
 			}
@@ -856,28 +777,6 @@ func (b *Builder) Finish() error {
 				toDelete[p] = struct{}{}
 			}
 		}
-
-		// An interrupted publication can leave a gap in the shard numbers. FindAllShards stops
-		// there, but the shards after the gap are still searched.
-		paths, err := b.opts.shardFilesByName()
-		if err != nil {
-			recordBuildError(fmt.Errorf("failed to find old shards by name: %w", err))
-		}
-		for _, p := range paths {
-			toDelete[p] = struct{}{}
-		}
-	}
-
-	// The marker is there from before the first change to after the last one, so a publication
-	// that stops in between can't pass for a complete index.
-	marker := b.opts.publishMarker()
-	if err := os.WriteFile(marker, nil, 0o666); err != nil {
-		for tmp := range artifactPaths {
-			os.Remove(tmp)
-		}
-		b.finishedShards = map[string]string{}
-		recordBuildError(fmt.Errorf("creating publish marker %q: %w", marker, err))
-		return b.buildError
 	}
 
 	for tmp, final := range artifactPaths {
@@ -912,12 +811,6 @@ func (b *Builder) Finish() error {
 		log.Printf("removing old shard file: %s", p)
 		if err := os.Remove(p); err != nil {
 			recordBuildError(fmt.Errorf("removing old shard file %q: %w", p, err))
-		}
-	}
-
-	if b.buildError == nil {
-		if err := os.Remove(marker); err != nil {
-			recordBuildError(fmt.Errorf("removing publish marker %q: %w", marker, err))
 		}
 	}
 

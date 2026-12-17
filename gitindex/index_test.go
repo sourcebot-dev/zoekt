@@ -23,7 +23,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -375,11 +374,6 @@ func TestIndexDeltaBasic(t *testing.T) {
 	emptySourcegraphIgnore := index.Document{Name: ignore.IgnoreFile}
 	sourcegraphIgnoreWithContent := index.Document{Name: ignore.IgnoreFile, Content: []byte("good_content.txt")}
 
-	sourcegraphIgnoreGenerated := index.Document{Name: ignore.IgnoreFile, Content: []byte("generated/")}
-	reportV1 := index.Document{Name: "generated/report.txt", Content: []byte("draft")}
-	reportV2 := index.Document{Name: "generated/report.txt", Content: []byte("final")}
-	summary := index.Document{Name: "generated/summary.txt", Content: []byte("summary")}
-
 	for _, test := range []struct {
 		name     string
 		branches []string
@@ -457,62 +451,6 @@ func TestIndexDeltaBasic(t *testing.T) {
 					},
 
 					expectedDocuments: []index.Document{helloWorld, fruitV1, foo},
-				},
-			},
-		},
-		{
-			name:     "addition: file reaches a second branch",
-			branches: []string{"main", "release"},
-			steps: []step{
-				{
-					name: "setup",
-					addedDocuments: branchToDocumentMap{
-						"main": []index.Document{fruitV1},
-					},
-
-					expectedDocuments: []index.Document{fruitV1},
-				},
-				{
-					name: "add main's version of fruits to 'release'",
-					addedDocuments: branchToDocumentMap{
-						"release": []index.Document{fruitV1},
-					},
-					optFn: func(t *testing.T, o *Options) {
-						o.BuildOptions.IsDelta = true
-					},
-
-					expectedDocuments: []index.Document{fruitV1},
-				},
-			},
-		},
-		{
-			name:     "addition and deletion of the same file on different branches",
-			branches: []string{"main", "release"},
-			steps: []step{
-				{
-					name: "setup",
-					addedDocuments: branchToDocumentMap{
-						"main":    []index.Document{fruitV1},
-						"release": []index.Document{foo},
-					},
-
-					expectedDocuments: []index.Document{fruitV1, foo},
-				},
-				{
-					name: "move fruits from 'main' to 'release' + move foo from 'release' to 'main'",
-					addedDocuments: branchToDocumentMap{
-						"main":    []index.Document{foo},
-						"release": []index.Document{fruitV1},
-					},
-					deletedDocuments: branchToDocumentMap{
-						"main":    []index.Document{fruitV1},
-						"release": []index.Document{foo},
-					},
-					optFn: func(t *testing.T, o *Options) {
-						o.BuildOptions.IsDelta = true
-					},
-
-					expectedDocuments: []index.Document{fruitV1, foo},
 				},
 			},
 		},
@@ -838,33 +776,6 @@ func TestIndexDeltaBasic(t *testing.T) {
 			},
 		},
 		{
-			name:     "should apply each branch's Sourcegraph ignore file to added and modified files",
-			branches: []string{"main", "release"},
-			steps: []step{
-				{
-					name: "setup: only 'main' ignores the generated folder",
-					addedDocuments: branchToDocumentMap{
-						"main":    []index.Document{sourcegraphIgnoreGenerated, reportV1},
-						"release": []index.Document{reportV1},
-					},
-
-					expectedDocuments: []index.Document{sourcegraphIgnoreGenerated, reportV1},
-				},
-				{
-					name: "modify the report on both branches + add a summary on 'main'",
-					addedDocuments: branchToDocumentMap{
-						"main":    []index.Document{reportV2, summary},
-						"release": []index.Document{reportV2},
-					},
-					optFn: func(t *testing.T, o *Options) {
-						o.BuildOptions.IsDelta = true
-					},
-
-					expectedDocuments: []index.Document{sourcegraphIgnoreGenerated, reportV2},
-				},
-			},
-		},
-		{
 			name:     "should fallback to a full, normal build if the repository has more than the specified threshold of shards",
 			branches: []string{"main"},
 			steps: []step{
@@ -1001,19 +912,7 @@ func TestIndexDeltaBasic(t *testing.T) {
 					deltaBuildCalled := false
 					prepareDeltaSpy := func(options Options, repository *git.Repository) (repos map[fileKey]BlobLocation, branchVersions map[string]map[string]plumbing.Hash, changedOrDeletedPaths []string, err error) {
 						deltaBuildCalled = true
-						repos, branchVersions, changedOrDeletedPaths, err = prepareDeltaBuild(options, repository)
-
-						// Documents are ranked by how many branches they list, so a branch that is
-						// listed twice ranks its document too high.
-						for file, location := range repos {
-							branches := slices.Clone(location.Branches)
-							slices.Sort(branches)
-							if len(slices.Compact(branches)) != len(location.Branches) {
-								t.Errorf("%q lists a branch more than once: %v", file.Path, location.Branches)
-							}
-						}
-
-						return repos, branchVersions, changedOrDeletedPaths, err
+						return prepareDeltaBuild(options, repository)
 					}
 
 					normalBuildCalled := false
@@ -1042,11 +941,48 @@ func TestIndexDeltaBasic(t *testing.T) {
 						t.Fatalf("expected normalBuildCalled to be %t, got %t", step.expectedFallbackToNormalBuild, normalBuildCalled)
 					}
 
-					// examine outcome: compare the set of documents in the shards with the expected set
-					// for the step and see if they agree
+					// examine outcome: load shards into a searcher instance and run a dummy search query
+					// that returns every document contained in the shards
+					//
+					// then, compare returned set of documents with the expected set for the step and see if they agree
 
-					receivedDocuments := indexedDocuments(t, indexDir)
-					sortDocuments(step.expectedDocuments)
+					ss, err := search.NewDirectorySearcher(indexDir)
+					if err != nil {
+						t.Fatalf("NewDirectorySearcher(%s): %s", indexDir, err)
+					}
+					defer ss.Close()
+
+					searchOpts := &zoekt.SearchOptions{Whole: true}
+					result, err := ss.Search(context.Background(), &query.Const{Value: true}, searchOpts)
+					if err != nil {
+						t.Fatalf("Search: %s", err)
+					}
+
+					var receivedDocuments []index.Document
+					for _, f := range result.Files {
+						receivedDocuments = append(receivedDocuments, index.Document{
+							Name:    f.FileName,
+							Content: f.Content,
+						})
+					}
+
+					for _, docs := range [][]index.Document{step.expectedDocuments, receivedDocuments} {
+						sort.Slice(docs, func(i, j int) bool {
+							a, b := docs[i], docs[j]
+
+							// first compare names, then fallback to contents if the names are equal
+
+							if a.Name < b.Name {
+								return true
+							}
+
+							if a.Name > b.Name {
+								return false
+							}
+
+							return bytes.Compare(a.Content, b.Content) < 0
+						})
+					}
 
 					compareOptions := []cmp.Option{
 						cmpopts.IgnoreFields(index.Document{}, "Branches"),
@@ -1056,376 +992,10 @@ func TestIndexDeltaBasic(t *testing.T) {
 					if diff := cmp.Diff(step.expectedDocuments, receivedDocuments, compareOptions...); diff != "" {
 						t.Errorf("diff in received documents (-want +got):%s\n:", diff)
 					}
-
-					if !options.BuildOptions.IsDelta {
-						return
-					}
-
-					// A delta build must leave the index with the same documents, on the same branches,
-					// as a clean normal build of the same commits.
-					fullOptions := options
-					fullOptions.BuildOptions.IndexDir = t.TempDir()
-					fullOptions.BuildOptions.IsDelta = false
-
-					if _, err := IndexGitRepo(fullOptions); err != nil {
-						t.Fatalf("IndexGitRepo (clean normal build): %s", err)
-					}
-
-					fullDocuments := indexedDocuments(t, fullOptions.BuildOptions.IndexDir)
-					if diff := cmp.Diff(fullDocuments, receivedDocuments, cmpopts.EquateEmpty()); diff != "" {
-						t.Errorf("delta build differs from a clean normal build (-normal +delta):%s\n:", diff)
-					}
 				})
 			}
 		})
 	}
-}
-
-// A delta build keeps the older shards, so a repository that was renamed or changed visibility has
-// to be found under its new name and visibility in those shards too. The shard prefix and the
-// repository ID don't change with the name, so the older shards are still the repository's.
-func TestIndexDeltaRepositoryDescription(t *testing.T) {
-	t.Parallel()
-
-	// what a clean normal build finds: every file, under the current name and visibility only
-	allFiles := []string{"changed.txt", "unchanged.txt"}
-
-	for _, test := range []struct {
-		name   string
-		change func(t *testing.T, repositoryDir string)
-		// want holds the files that each query matches after the delta build
-		want map[string][]string
-	}{
-		{
-			name: "rename with no new commit",
-			change: func(t *testing.T, repositoryDir string) {
-				runGit(t, repositoryDir, "config", "zoekt.name", "after")
-			},
-			want: map[string][]string{"repo:^before$": nil, "repo:^after$": allFiles, "public:yes": allFiles, "public:no": nil},
-		},
-		{
-			name: "visibility change with a new commit",
-			change: func(t *testing.T, repositoryDir string) {
-				runGit(t, repositoryDir, "config", "zoekt.public", "0")
-
-				if err := os.WriteFile(filepath.Join(repositoryDir, "changed.txt"), []byte("cherry"), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				runGit(t, repositoryDir, "commit", "-am", "change a file")
-			},
-			want: map[string][]string{"repo:^before$": allFiles, "repo:^after$": nil, "public:yes": nil, "public:no": allFiles},
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-
-			repositoryDir := t.TempDir()
-			runGit(t, repositoryDir, "init", "-b", "main")
-			runGit(t, repositoryDir, "config", "zoekt.name", "before")
-			runGit(t, repositoryDir, "config", "zoekt.public", "1")
-
-			for name, content := range map[string]string{"changed.txt": "banana", "unchanged.txt": "apple"} {
-				if err := os.WriteFile(filepath.Join(repositoryDir, name), []byte(content), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			runGit(t, repositoryDir, "add", "-A")
-			runGit(t, repositoryDir, "commit", "-m", "add files")
-
-			options := Options{
-				RepoDir:     filepath.Join(repositoryDir, ".git"),
-				Branches:    []string{"HEAD"},
-				Incremental: true,
-				BuildOptions: index.Options{
-					IndexDir:              t.TempDir(),
-					ShardPrefixOverride:   "1_1",
-					RepositoryDescription: zoekt.Repository{ID: 1},
-				},
-			}
-
-			if _, err := IndexGitRepo(options); err != nil {
-				t.Fatalf("IndexGitRepo (first build): %s", err)
-			}
-
-			test.change(t, repositoryDir)
-
-			// A normal build would pass too, so it has to stay a delta build.
-			options.BuildOptions.IsDelta = true
-			_, err := indexGitRepo(options, gitIndexConfig{
-				prepareNormalBuild: func(Options, *git.Repository) (map[fileKey]BlobLocation, map[string]map[string]plumbing.Hash, error) {
-					return nil, nil, errors.New("fell back to a normal build")
-				},
-			})
-			if err != nil {
-				t.Fatalf("indexGitRepo (delta build): %s", err)
-			}
-
-			got := map[string][]string{}
-			for q := range test.want {
-				got[q] = matchedFiles(t, options.BuildOptions.IndexDir, q)
-			}
-
-			if diff := cmp.Diff(test.want, got, cmpopts.EquateEmpty()); diff != "" {
-				t.Errorf("unexpected files matched after the delta build (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
-// A build that fails while it publishes leaves shard 0 describing a commit that the rest of the
-// index doesn't have. Later builds have to rebuild the index, not skip it or stack a delta on it.
-func TestIndexAfterFailedPublish(t *testing.T) {
-	t.Parallel()
-
-	// setup returns a repository whose last build, a delta, published everything but its last shard.
-	setup := func(t *testing.T) (repositoryDir string, options Options, blocker string) {
-		t.Helper()
-
-		repositoryDir = t.TempDir()
-		runGit(t, repositoryDir, "init", "-b", "main")
-		commitFiles(t, repositoryDir, map[string]string{"b.txt": "banana", "c.txt": "cherry"})
-
-		options = Options{
-			RepoDir:     filepath.Join(repositoryDir, ".git"),
-			Branches:    []string{"HEAD"},
-			Incremental: true,
-			BuildOptions: index.Options{
-				IndexDir:              t.TempDir(),
-				ShardPrefixOverride:   "1_1",
-				RepositoryDescription: zoekt.Repository{ID: 1, Name: "repo"},
-			},
-		}
-		if _, err := IndexGitRepo(options); err != nil {
-			t.Fatalf("IndexGitRepo (first build): %s", err)
-		}
-
-		commitFiles(t, repositoryDir, map[string]string{"a_new.txt": "apple", "b.txt": "blueberry"})
-
-		// One document per shard, in name order: a_new.txt goes to shard 1 and b.txt to shard 2.
-		options.BuildOptions.IsDelta = true
-		options.BuildOptions.ShardMax = 1
-		options.BuildOptions.Parallelism = 1
-
-		// A non-empty directory makes the rename of shard 2 fail. Blocking shard 1 wouldn't work: a
-		// directory there counts as an existing shard, and the build stops before it publishes.
-		blocker = filepath.Join(options.BuildOptions.IndexDir, "1_1_v16.00002.zoekt")
-		if err := os.MkdirAll(filepath.Join(blocker, "keep"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-
-		if _, err := IndexGitRepo(options); err == nil || !strings.Contains(err.Error(), "publishing shard") {
-			t.Fatalf("IndexGitRepo (blocked delta build): got error %v, want a \"publishing shard\" error", err)
-		}
-
-		return repositoryDir, options, blocker
-	}
-
-	// checkCleanBuild fails the test if the index differs from a normal build into a new directory.
-	checkCleanBuild := func(t *testing.T, options Options) {
-		t.Helper()
-
-		got := indexedDocuments(t, options.BuildOptions.IndexDir)
-
-		options.BuildOptions.IndexDir = t.TempDir()
-		options.BuildOptions.IsDelta = false
-		if _, err := IndexGitRepo(options); err != nil {
-			t.Fatalf("IndexGitRepo (clean normal build): %s", err)
-		}
-
-		want := indexedDocuments(t, options.BuildOptions.IndexDir)
-		if diff := cmp.Diff(want, got, cmpopts.EquateEmpty()); diff != "" {
-			t.Errorf("index differs from a clean normal build (-clean +got):\n%s", diff)
-		}
-	}
-
-	t.Run("same commit", func(t *testing.T) {
-		t.Parallel()
-
-		_, options, blocker := setup(t)
-
-		if updated, err := IndexGitRepo(options); err == nil {
-			t.Errorf("IndexGitRepo (still blocked): got (%t, nil), want an error", updated)
-		}
-
-		if err := os.RemoveAll(blocker); err != nil {
-			t.Fatal(err)
-		}
-		if updated, err := IndexGitRepo(options); !updated || err != nil {
-			t.Errorf("IndexGitRepo (unblocked): got (%t, %v), want (true, nil)", updated, err)
-		}
-		checkCleanBuild(t, options)
-
-		// Nothing changed since, so a skip shows that the index is trusted again.
-		if updated, err := IndexGitRepo(options); updated || err != nil {
-			t.Errorf("IndexGitRepo (nothing changed): got (%t, %v), want (false, nil)", updated, err)
-		}
-	})
-
-	t.Run("new commit", func(t *testing.T) {
-		t.Parallel()
-
-		repositoryDir, options, blocker := setup(t)
-
-		if err := os.RemoveAll(blocker); err != nil {
-			t.Fatal(err)
-		}
-		runGit(t, repositoryDir, "rm", "a_new.txt")
-		runGit(t, repositoryDir, "commit", "-m", "delete a file")
-
-		if updated, err := IndexGitRepo(options); !updated || err != nil {
-			t.Errorf("IndexGitRepo (unblocked): got (%t, %v), want (true, nil)", updated, err)
-		}
-		checkCleanBuild(t, options)
-	})
-}
-
-// A build that can't read a blob has to leave the index as it was. Publishing what it did read
-// would drop the file from the index.
-func TestIndexDeltaUnreadableBlob(t *testing.T) {
-	t.Parallel()
-
-	repositoryDir := t.TempDir()
-	runGit(t, repositoryDir, "init", "-b", "main")
-	commitFiles(t, repositoryDir, map[string]string{"a.txt": "apple", "b.txt": "banana"})
-
-	indexDir := t.TempDir()
-	options := Options{
-		RepoDir:  filepath.Join(repositoryDir, ".git"),
-		Branches: []string{"HEAD"},
-		BuildOptions: index.Options{
-			IndexDir:              indexDir,
-			RepositoryDescription: zoekt.Repository{ID: 1, Name: "repo"},
-			// One document per shard, so a.txt is in a temporary shard by the time b.txt fails.
-			ShardMax:    1,
-			Parallelism: 1,
-		},
-	}
-	if _, err := IndexGitRepo(options); err != nil {
-		t.Fatalf("IndexGitRepo (first build): %s", err)
-	}
-
-	commitFiles(t, repositoryDir, map[string]string{"a.txt": "apricot", "b.txt": "blueberry"})
-
-	// The new blob of b.txt is a loose object. Junk in its file makes it unreadable.
-	id := plumbing.ComputeHash(plumbing.BlobObject, []byte("blueberry")).String()
-	blob := filepath.Join(repositoryDir, ".git", "objects", id[:2], id[2:])
-	if err := os.Chmod(blob, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(blob, []byte("junk"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	indexFiles := func() []string {
-		files, err := filepath.Glob(filepath.Join(indexDir, "*"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return files
-	}
-	wantFiles, wantDocuments := indexFiles(), indexedDocuments(t, indexDir)
-
-	options.BuildOptions.IsDelta = true
-	if _, err := IndexGitRepo(options); err == nil {
-		t.Fatal("IndexGitRepo (unreadable blob): got no error")
-	}
-
-	if diff := cmp.Diff(wantFiles, indexFiles()); diff != "" {
-		t.Errorf("the failed build changed the files in the index directory (-before +after):\n%s", diff)
-	}
-	if diff := cmp.Diff(wantDocuments, indexedDocuments(t, indexDir), cmpopts.EquateEmpty()); diff != "" {
-		t.Errorf("the failed build changed the indexed documents (-before +after):\n%s", diff)
-	}
-}
-
-// commitFiles writes the files to the repository's worktree and commits them.
-func commitFiles(t *testing.T, repositoryDir string, files map[string]string) {
-	t.Helper()
-
-	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(repositoryDir, name), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	runGit(t, repositoryDir, "add", "-A")
-	runGit(t, repositoryDir, "commit", "-m", "change files")
-}
-
-// matchedFiles returns the names of the files in the shards of indexDir that match q, sorted.
-func matchedFiles(t *testing.T, indexDir string, q string) []string {
-	t.Helper()
-
-	parsed, err := query.Parse(q)
-	if err != nil {
-		t.Fatalf("Parse(%q): %s", q, err)
-	}
-
-	ss, err := search.NewDirectorySearcher(indexDir)
-	if err != nil {
-		t.Fatalf("NewDirectorySearcher(%s): %s", indexDir, err)
-	}
-	defer ss.Close()
-
-	result, err := ss.Search(context.Background(), parsed, &zoekt.SearchOptions{})
-	if err != nil {
-		t.Fatalf("Search(%q): %s", q, err)
-	}
-
-	var names []string
-	for _, f := range result.Files {
-		names = append(names, f.FileName)
-	}
-
-	sort.Strings(names)
-	return names
-}
-
-// indexedDocuments returns every document in the shards of indexDir, with the branches it is on.
-func indexedDocuments(t *testing.T, indexDir string) []index.Document {
-	t.Helper()
-
-	ss, err := search.NewDirectorySearcher(indexDir)
-	if err != nil {
-		t.Fatalf("NewDirectorySearcher(%s): %s", indexDir, err)
-	}
-	defer ss.Close()
-
-	// a dummy search query that returns every document contained in the shards
-	searchOpts := &zoekt.SearchOptions{Whole: true}
-	result, err := ss.Search(context.Background(), &query.Const{Value: true}, searchOpts)
-	if err != nil {
-		t.Fatalf("Search: %s", err)
-	}
-
-	var docs []index.Document
-	for _, f := range result.Files {
-		docs = append(docs, index.Document{
-			Name:     f.FileName,
-			Content:  f.Content,
-			Branches: f.Branches,
-		})
-	}
-
-	sortDocuments(docs)
-	return docs
-}
-
-func sortDocuments(docs []index.Document) {
-	sort.Slice(docs, func(i, j int) bool {
-		a, b := docs[i], docs[j]
-
-		// first compare names, then fallback to contents if the names are equal
-
-		if a.Name < b.Name {
-			return true
-		}
-
-		if a.Name > b.Name {
-			return false
-		}
-
-		return bytes.Compare(a.Content, b.Content) < 0
-	})
 }
 
 func runGit(t *testing.T, cwd string, args ...string) {
