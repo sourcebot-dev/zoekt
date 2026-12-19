@@ -55,6 +55,7 @@ import (
 	webserverv1 "github.com/sourcegraph/zoekt/grpc/protos/zoekt/webserver/v1"
 	"github.com/sourcegraph/zoekt/index"
 	"github.com/sourcegraph/zoekt/internal/debugserver"
+	"github.com/sourcegraph/zoekt/internal/httpserver"
 	"github.com/sourcegraph/zoekt/internal/profiler"
 	"github.com/sourcegraph/zoekt/internal/trace"
 	"github.com/sourcegraph/zoekt/internal/tracer"
@@ -294,10 +295,7 @@ func main() {
 	handler = grpcutil.MultiplexGRPC(grpcServer, handler)
 	handler = corsHandler(handler, *corsOrigin)
 
-	srv := &http.Server{
-		Addr:    *listen,
-		Handler: handler,
-	}
+	srv := httpserver.New(*listen, handler)
 
 	go func() {
 		sglog.Scoped("server").Info("starting server", sglog.Stringp("address", listen))
