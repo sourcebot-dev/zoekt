@@ -118,7 +118,7 @@ type Options struct {
 	// HeapProfileTriggerBytes is the heap allocation in bytes that will trigger a memory profile. If 0, no memory profile
 	// will be triggered. Note this trigger looks at total heap allocation (which includes both inuse and garbage objects).
 	//
-	// Profiles will be written to files named `index-memory.prof.n` in the index directory. No more than 10 files are written.
+	// Profiles will be written to files named `indexmemory.prof.n` in the index directory. No more than 10 files are written.
 	//
 	// Note: heap checking is "best effort", and it's possible for the process to OOM without triggering the heap profile.
 	HeapProfileTriggerBytes uint64
@@ -1025,31 +1025,47 @@ func (b *Builder) buildShard(todo []*Document, nextShardNum int) (*finishedShard
 // configured threshold. NOTE: this method is expensive and should only be used for debugging.
 func (b *Builder) CheckMemoryUsage() {
 	// Don't check memory if heap profiling is disabled, or we've already written 10 profiles
-	if b.opts.HeapProfileTriggerBytes <= 0 || b.heapProfileNum >= 10 {
+	if b.opts.HeapProfileTriggerBytes == 0 || !b.heapProfileMu.TryLock() {
 		return
 	}
 
+	defer b.heapProfileMu.Unlock()
+	if b.heapProfileNum >= 10 {
+		return
+	}
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 
-	if m.HeapAlloc > b.opts.HeapProfileTriggerBytes && b.heapProfileMu.TryLock() {
-		defer b.heapProfileMu.Unlock()
-
+	if m.HeapAlloc > b.opts.HeapProfileTriggerBytes {
 		log.Printf("writing memory profile, allocated heap: %s", humanize.Bytes(m.HeapAlloc))
-		name := filepath.Join(b.opts.IndexDir, fmt.Sprintf("indexmemory.prof.%d", b.heapProfileNum))
-		f, err := os.Create(name)
-		if err != nil {
-			log.Printf("failed to create memory profile file: %v", err)
+		if err := writeHeapProfile(b.opts.IndexDir, b.heapProfileNum); err != nil {
+			log.Printf("failed to write memory profile: %v", err)
 			return
 		}
-
-		err = pprof.WriteHeapProfile(f)
-		if err != nil {
-			log.Printf("failed to write memory profile: %v", err)
-		}
-
 		b.heapProfileNum++
 	}
+}
+
+// Publish a private file atomically, replacing any old directory entry
+// without opening it for writing.
+func writeHeapProfile(dir string, n int) error {
+	if dir == "" {
+		dir = "."
+	}
+	f, err := os.CreateTemp(dir, "indexmemory.prof.*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	writeErr := pprof.WriteHeapProfile(f)
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), filepath.Join(dir, fmt.Sprintf("indexmemory.prof.%d", n)))
 }
 
 func (b *Builder) getPostingsBuilder() *postingsBuilder {

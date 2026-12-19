@@ -21,6 +21,7 @@ import (
 	"hash/crc64"
 	"log"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 
@@ -435,7 +436,7 @@ func (r *reader) parseMetadata(metaData simpleSection, repoMetaData simpleSectio
 	// Sourcegraph specific: we support mutating metadata via an additional
 	// ".meta" file. This is to support tombstoning. An additional benefit is we
 	// can update metadata (such as Rank and Name) without re-indexing content.
-	blob, err := os.ReadFile(r.r.Name() + ".meta")
+	blob, err := readMetadataSidecar(r.r.Name())
 	if err != nil && !os.IsNotExist(err) {
 		return nil, &md, fmt.Errorf("failed to read meta file: %w", err)
 	}
@@ -625,17 +626,31 @@ func ReadMetadataPathAlive(p string) ([]*zoekt.Repository, *zoekt.IndexMetadata,
 	return alive, id, nil
 }
 
+// OpenIndexFile opens a shard in its caller-selected directory. The parent
+// directory is trusted, but entries discovered inside it may be symlinks.
+// The caller must close the returned IndexFile.
+func OpenIndexFile(p string) (IndexFile, error) {
+	f, err := os.OpenInRoot(filepath.Dir(p), filepath.Base(p))
+	if err != nil {
+		return nil, err
+	}
+	return NewIndexFile(f)
+}
+
+func readMetadataSidecar(shard string) ([]byte, error) {
+	root, err := os.OpenRoot(filepath.Dir(shard))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.ReadFile(filepath.Base(shard) + ".meta")
+}
+
 // ReadMetadataPath returns the metadata of index shard at p without reading
 // the index data. ReadMetadataPath is a helper for ReadMetadata which opens
 // the IndexFile at p.
 func ReadMetadataPath(p string) ([]*zoekt.Repository, *zoekt.IndexMetadata, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer f.Close()
-
-	iFile, err := NewIndexFile(f)
+	iFile, err := OpenIndexFile(p)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -718,13 +733,7 @@ func containsRepo(p string, id uint32) bool {
 		metricCompoundShardLookups.WithLabelValues("full_lookup").Inc()
 	}()
 
-	f, err := os.Open(p)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-
-	inf, err := NewIndexFile(f)
+	inf, err := OpenIndexFile(p)
 	if err != nil {
 		return false
 	}
