@@ -62,7 +62,6 @@ import (
 	"github.com/sourcegraph/zoekt/grpc/messagesize"
 	"github.com/sourcegraph/zoekt/index"
 	"github.com/sourcegraph/zoekt/internal/debugserver"
-	"github.com/sourcegraph/zoekt/internal/httpserver"
 	"github.com/sourcegraph/zoekt/internal/profiler"
 	"github.com/sourcegraph/zoekt/internal/tenant"
 
@@ -1407,7 +1406,7 @@ func startServer(conf rootConfig) error {
 		go func() {
 			debugLog.Printf("serving HTTP on %s", conf.listen)
 			mux := grpcutil.MultiplexGRPC(newGRPCServer(sglog.Scoped("indexserver"), s), mux)
-			log.Fatal(httpserver.New(conf.listen, mux).ListenAndServe())
+			log.Fatal(http.ListenAndServe(conf.listen, mux))
 		}()
 
 		// Serve mux on a unix domain socket on a best-effort-basis so that
@@ -1439,7 +1438,7 @@ func startServer(conf rootConfig) error {
 					return fmt.Errorf("failed to change permission of socket %s: %w", socket, err)
 				}
 				debugLog.Printf("serving HTTP on %s", socket)
-				return httpserver.New("", mux).Serve(l)
+				return http.Serve(l, mux)
 			}
 			debugLog.Print(serveHTTPOverSocket())
 		}()

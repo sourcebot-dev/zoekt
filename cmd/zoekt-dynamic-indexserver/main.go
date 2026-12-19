@@ -36,8 +36,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-
-	"github.com/sourcegraph/zoekt/internal/httpserver"
 )
 
 func loggedRun(cmd *exec.Cmd) error {
@@ -234,15 +232,12 @@ func (s *indexServer) initMetrics() {
 }
 
 func (s *indexServer) startIndexingApi() {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", s.serveHealthCheck)
-	mux.HandleFunc("/metrics", s.serveMetrics)
-	mux.HandleFunc("/index", s.serveIndex)
-	mux.HandleFunc("/truncate", s.serveTruncate)
+	http.HandleFunc("/", s.serveHealthCheck)
+	http.HandleFunc("/metrics", s.serveMetrics)
+	http.HandleFunc("/index", s.serveIndex)
+	http.HandleFunc("/truncate", s.serveTruncate)
 
-	srv := httpserver.New(s.opts.listen, mux)
-	srv.ReadTimeout = 30 * time.Second
-	if err := srv.ListenAndServe(); err != nil {
+	if err := http.ListenAndServe(s.opts.listen, nil); err != nil {
 		log.Fatal(err)
 	}
 }
