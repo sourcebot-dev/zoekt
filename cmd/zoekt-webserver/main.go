@@ -119,7 +119,7 @@ func writeTemplates(dir string) error {
 
 	for k, v := range web.TemplateText {
 		nm := filepath.Join(dir, k+templateExtension)
-		if err := os.WriteFile(nm, []byte(v), 0o644); err != nil {
+		if err := os.WriteFile(nm, []byte(v), 0o600); err != nil {
 			return err
 		}
 	}
@@ -186,7 +186,7 @@ func main() {
 	// Tune GOMAXPROCS to match Linux container CPU quota.
 	_, _ = maxprocs.Set()
 
-	if err := os.MkdirAll(*indexDir, 0o755); err != nil {
+	if err := os.MkdirAll(*indexDir, 0o750); err != nil {
 		log.Fatal(err)
 	}
 

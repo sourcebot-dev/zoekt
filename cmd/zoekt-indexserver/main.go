@@ -274,7 +274,7 @@ func main() {
 			continue
 		}
 
-		if err := os.MkdirAll(s, 0o755); err != nil {
+		if err := os.MkdirAll(s, 0o750); err != nil {
 			log.Fatalf("MkdirAll %s: %v", s, err)
 		}
 	}

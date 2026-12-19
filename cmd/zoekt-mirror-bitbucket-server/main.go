@@ -63,7 +63,7 @@ func main() {
 	}
 
 	destDir := filepath.Join(*dest, rootURL.Host)
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
+	if err := os.MkdirAll(destDir, 0o750); err != nil {
 		log.Fatal(err)
 	}
 

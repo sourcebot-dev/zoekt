@@ -144,3 +144,18 @@ func TestIndexRepositoryWhenErr(t *testing.T) {
 		t.Errorf("cmdHistory output is incorrect: %v, expected output: %v", cmdHistory, expectedHistory)
 	}
 }
+
+func TestCreateMissingDirectoriesPermissions(t *testing.T) {
+	root := t.TempDir()
+	opts := Options{repoDir: root + "/repos", indexDir: root + "/index"}
+	opts.createMissingDirectories()
+	for _, dir := range []string{opts.repoDir, opts.indexDir} {
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.IsDir() || info.Mode().Perm()&^0o750 != 0 {
+			t.Errorf("unexpected directory mode for %s: %v", dir, info.Mode())
+		}
+	}
+}

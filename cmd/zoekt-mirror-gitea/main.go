@@ -80,7 +80,7 @@ func main() {
 	clientOptions := []gitea.ClientOption{}
 
 	destDir := filepath.Join(*dest, host)
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
+	if err := os.MkdirAll(destDir, 0o750); err != nil {
 		log.Fatal(err)
 	}
 
