@@ -63,7 +63,7 @@ type Options struct {
 
 func (o *Options) createMissingDirectories() {
 	for _, s := range []string{o.repoDir, o.indexDir} {
-		if err := os.MkdirAll(s, 0o750); err != nil {
+		if err := os.MkdirAll(s, 0o755); err != nil {
 			log.Fatalf("MkdirAll %s: %v", s, err)
 		}
 	}

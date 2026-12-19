@@ -1157,7 +1157,7 @@ func setupTmpDir(logger sglog.Logger, main bool, index string) error {
 		}
 	}
 
-	if err := os.MkdirAll(tmpRoot, 0o700); err != nil {
+	if err := os.MkdirAll(tmpRoot, 0o755); err != nil {
 		return err
 	}
 
@@ -1489,7 +1489,7 @@ func newServer(conf rootConfig) (*Server, error) {
 	}
 
 	if _, err := os.Stat(conf.index); err != nil {
-		if err := os.MkdirAll(conf.index, 0o750); err != nil {
+		if err := os.MkdirAll(conf.index, 0o755); err != nil {
 			return nil, fmt.Errorf("MkdirAll %s: %v", conf.index, err)
 		}
 	}

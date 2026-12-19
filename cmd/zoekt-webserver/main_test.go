@@ -1,6 +1,7 @@
 package main
 
 import (
+	"html/template"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,5 +30,54 @@ func TestWriteTemplatesPrivate(t *testing.T) {
 		if string(got) != want {
 			t.Errorf("unexpected template content for %s", name)
 		}
+	}
+}
+
+func TestEnsureIndexDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "index")
+	if err := ensureIndexDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode & ^os.FileMode(0o750) != 0 || mode&0o700 != 0o700 {
+		t.Fatalf("unexpected new index permissions: %v", mode)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureIndexDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	info, err = os.Stat(dir)
+	if err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("existing directory permissions changed: %v, %v", info, err)
+	}
+}
+
+func TestTemplateDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "[templates]")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	name := "sample" + templateExtension
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("sample"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tpl := template.New("test")
+	if err := loadTemplates(tpl, dir); err != nil || tpl.Lookup("sample") == nil {
+		t.Fatalf("load local template: %v", err)
+	}
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, name), []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(other, name), filepath.Join(dir, "external"+templateExtension)); err != nil {
+		t.Fatal(err)
+	}
+	if err := loadTemplates(template.New("test"), dir); err == nil {
+		t.Fatal("loaded a template outside the template directory")
 	}
 }
