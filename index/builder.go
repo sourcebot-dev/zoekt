@@ -17,7 +17,7 @@
 package index
 
 import (
-	"crypto/sha1"
+	"crypto/sha256"
 	"flag"
 	"fmt"
 	"log"
@@ -37,6 +37,7 @@ import (
 
 	"github.com/bmatcuk/doublestar"
 	"github.com/dustin/go-humanize"
+	"github.com/pjbgf/sha1cd"
 	"github.com/rs/xid"
 	"golang.org/x/sys/unix"
 
@@ -145,7 +146,7 @@ func (o *Options) HashOptions() HashOptions {
 
 func (o *Options) GetHash() string {
 	h := o.HashOptions()
-	hasher := sha1.New()
+	hasher := sha256.New()
 
 	hasher.Write([]byte(h.ctagsPath))
 	hasher.Write(fmt.Appendf(nil, "%t", h.cTagsMustSucceed))
@@ -346,6 +347,10 @@ func (o *Options) shardName(n int) string {
 }
 
 func (o *Options) shardNameVersion(version, n int) string {
+	return shardName(o.IndexDir, o.shardPrefix(), version, n)
+}
+
+func (o *Options) shardPrefix() string {
 	prefix := o.ShardPrefixOverride // ShardPrefixOverride takes precedence to support custom shard naming strategies
 
 	if prefix == "" {
@@ -358,7 +363,7 @@ func (o *Options) shardNameVersion(version, n int) string {
 		}
 	}
 
-	return shardName(o.IndexDir, prefix, version, n)
+	return prefix
 }
 
 type IndexState string
@@ -477,6 +482,13 @@ func (o *Options) FindRepositoryMetadata() (repository *zoekt.Repository, metada
 }
 
 func (o *Options) findShard() string {
+	if fn := o.findSimpleShard(); fn != "" {
+		return fn
+	}
+	return o.findCompoundShard()
+}
+
+func (o *Options) findSimpleShard() string {
 	for _, v := range readVersions {
 		fn := o.shardNameVersion(v.IndexFormatVersion, 0)
 		if _, err := os.Stat(fn); err == nil {
@@ -484,9 +496,26 @@ func (o *Options) findShard() string {
 		}
 	}
 
-	// Brute force finding the shard in compound shards. We should only hit this
-	// code path for repositories that don't exist yet or are in compound shards.
-	return o.findCompoundShard()
+	// Pre-upgrade shards used a four-byte SHA-1 suffix for long names.
+	// Only reproduce that suffix to find existing files during migration.
+	// Check the metadata before allowing a rebuild to delete these files.
+	prefix := url.QueryEscape(o.shardPrefix())
+	if len(prefix) > 200 {
+		sum, collision := sha1cd.Sum([]byte(prefix))
+		if collision {
+			return ""
+		}
+		for _, v := range readVersions {
+			base := fmt.Sprintf("%s%x_v%d.00000.zoekt", prefix[:200], sum[:4], v.IndexFormatVersion)
+			fn := filepath.Join(o.IndexDir, base)
+			repos, _, err := ReadMetadataPath(fn)
+			want := o.RepositoryDescription
+			if err == nil && len(repos) == 1 && repos[0].ID == want.ID && repos[0].TenantID == want.TenantID && repos[0].Name == want.Name {
+				return fn
+			}
+		}
+	}
+	return ""
 }
 
 func (o *Options) findCompoundShard() string {
@@ -504,25 +533,20 @@ func (o *Options) findCompoundShard() string {
 }
 
 func (o *Options) FindAllShards() []string {
-	for _, v := range readVersions {
-		fn := o.shardNameVersion(v.IndexFormatVersion, 0)
-		if _, err := os.Stat(fn); err == nil {
-			shards := []string{fn}
-			for i := 1; ; i++ {
-				fn := o.shardNameVersion(v.IndexFormatVersion, i)
-				if _, err := os.Stat(fn); err != nil {
-					return shards
-				}
-				shards = append(shards, fn)
+	if first := o.findSimpleShard(); first != "" {
+		shards := []string{first}
+		prefix := strings.TrimSuffix(first, ".00000.zoekt")
+		for i := 1; ; i++ {
+			fn := fmt.Sprintf("%s.%05d.zoekt", prefix, i)
+			if _, err := os.Stat(fn); err != nil {
+				return shards
 			}
+			shards = append(shards, fn)
 		}
 	}
-
-	// lazily fallback to findShard which will look for a compound shard.
-	if fn := o.findShard(); fn != "" {
+	if fn := o.findCompoundShard(); fn != "" {
 		return []string{fn}
 	}
-
 	return nil
 }
 

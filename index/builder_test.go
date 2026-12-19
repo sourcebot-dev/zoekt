@@ -186,22 +186,25 @@ func TestFlags(t *testing.T) {
 	}
 }
 
+func TestLegacyOptionsTriggerReindex(t *testing.T) {
+	// The v17 fixture still has the old options fingerprint.
+	opts := Options{
+		IndexDir:              "../testdata/shards",
+		RepositoryDescription: zoekt.Repository{Name: "repo17"},
+		SizeMax:               2097152,
+		DisableCTags:          true,
+	}
+	state, _ := opts.IndexState()
+	require.Equal(t, IndexStateOption, state)
+	require.False(t, opts.IncrementalSkipIndexing())
+}
+
 func TestIncrementalSkipIndexing(t *testing.T) {
 	cases := []struct {
 		name string
 		want bool
 		opts Options
 	}{{
-		name: "v17-noop",
-		want: true,
-		opts: Options{
-			RepositoryDescription: zoekt.Repository{
-				Name: "repo17",
-			},
-			SizeMax:      2097152,
-			DisableCTags: true,
-		},
-	}, {
 		name: "v16-noop",
 		want: true,
 		opts: Options{
@@ -212,11 +215,11 @@ func TestIncrementalSkipIndexing(t *testing.T) {
 			DisableCTags: true,
 		},
 	}, {
-		name: "v17-id",
+		name: "v16-id",
 		want: false,
 		opts: Options{
 			RepositoryDescription: zoekt.Repository{
-				Name: "repo17",
+				Name: "repo",
 				RawConfig: map[string]string{
 					"repoid": "123",
 				},
@@ -1226,5 +1229,28 @@ func TestOptions_shardName(t *testing.T) {
 	}
 	if got, want := opts.shardNameVersion(16, 0), "/data/000000000_000000000_v16.00000.zoekt"; got != want {
 		t.Fatalf("expected shard name to be with no tenant:\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
+func TestRebuildLegacyLongShardNames(t *testing.T) {
+	t.Setenv("WORKSPACES_API_URL", "")
+	dir := t.TempDir()
+	repo := zoekt.Repository{ID: 1, Name: strings.Repeat("a", 300)}
+	opts := Options{IndexDir: dir, RepositoryDescription: repo}
+	var legacy []string
+	for i, name := range createTestShard(t, dir, repo, 2) {
+		old := filepath.Join(dir, fmt.Sprintf("%s003ef1ba_v%d.%05d.zoekt", strings.Repeat("a", 200), IndexFormatVersion, i))
+		require.NoError(t, os.Rename(name, old))
+		legacy = append(legacy, old)
+	}
+	require.Len(t, legacy, 2)
+	require.Equal(t, legacy, opts.FindAllShards())
+	other := opts
+	other.RepositoryDescription.ID++
+	require.Empty(t, other.FindAllShards())
+
+	require.Equal(t, []string{opts.shardName(0)}, createTestShard(t, dir, repo, 1))
+	for _, old := range legacy {
+		require.NoFileExists(t, old)
 	}
 }

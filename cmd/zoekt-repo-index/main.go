@@ -29,7 +29,7 @@
 package main
 
 import (
-	"crypto/sha1"
+	"crypto/sha256"
 	"flag"
 	"fmt"
 	"io"
@@ -225,7 +225,7 @@ func main() {
 		// Compute a version of the aggregate. This version
 		// has nothing to do with git, but will let us do
 		// incrementality correctly.
-		hasher := sha1.New()
+		hasher := sha256.New()
 		for _, p := range paths {
 			repo := opts.SubRepositories[p]
 			id := versionMap[br.branch][p]

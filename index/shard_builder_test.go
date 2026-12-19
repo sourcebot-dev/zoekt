@@ -28,7 +28,7 @@ func TestShardName(t *testing.T) {
 			prefix:   strings.Repeat("a", 300),
 			version:  2,
 			shardNum: 1,
-			expected: "index/" + strings.Repeat("a", 200) + "003ef1ba" + "_v2.00001.zoekt",
+			expected: "index/" + strings.Repeat("a", 176) + "9835fa6bf4e20a9b9ea812506302e989" + "_v2.00001.zoekt",
 		},
 		{
 			name:     "empty indexDir",

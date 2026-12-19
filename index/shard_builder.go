@@ -16,6 +16,7 @@ package index
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"hash/crc64"
@@ -734,7 +735,10 @@ func (t *DocChecker) clearTrigrams(maxTrigramCount int) {
 func shardName(indexDir string, prefix string, version, n int) string {
 	prefix = url.QueryEscape(prefix)
 	if len(prefix) > 200 {
-		prefix = prefix[:200] + hashString(prefix)[:8]
+		// Keep the 208-byte filename budget including the digest so there is
+		// still room for the shard number, version and temporary suffix.
+		digest := sha256.Sum256([]byte(prefix))
+		prefix = fmt.Sprintf("%s%x", prefix[:176], digest[:16])
 	}
 	return filepath.Join(indexDir, fmt.Sprintf("%s_v%d.%05d.zoekt", prefix, version, n))
 }

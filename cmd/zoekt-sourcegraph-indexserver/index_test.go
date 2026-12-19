@@ -486,20 +486,20 @@ func TestIndex(t *testing.T) {
 			},
 		},
 		want: []string{
-			"git -c init.defaultBranch=nonExistentBranchBB0FOFCH32 init --bare $TMPDIR/test%2Frepo.git",
-			"git -C $TMPDIR/test%2Frepo.git config --add http.extraHeader X-Sourcegraph-Actor-UID: internal",
-			"git -C $TMPDIR/test%2Frepo.git config --add http.extraHeader X-Sourcegraph-Tenant-ID: 42",
-			"git -C $TMPDIR/test%2Frepo.git -c protocol.version=2 fetch --depth=1 --no-tags --filter=blob:limit=1048577 http://api.test/.internal/git/test/repo deadbeef",
-			"git -C $TMPDIR/test%2Frepo.git update-ref HEAD deadbeef",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.archived 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.fork 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.latestCommitDate 1",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.name test/repo",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.priority 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.public 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.repoid 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.tenantID 42",
-			"zoekt-git-index -submodules=false -branches HEAD -file_limit 1048576 -disable_ctags $TMPDIR/test%2Frepo.git",
+			"git -c init.defaultBranch=nonExistentBranchBB0FOFCH32 init --bare $GIT_DIR",
+			"git -C $GIT_DIR config --add http.extraHeader X-Sourcegraph-Actor-UID: internal",
+			"git -C $GIT_DIR config --add http.extraHeader X-Sourcegraph-Tenant-ID: 42",
+			"git -C $GIT_DIR -c protocol.version=2 fetch --depth=1 --no-tags --filter=blob:limit=1048577 http://api.test/.internal/git/test/repo deadbeef",
+			"git -C $GIT_DIR update-ref HEAD deadbeef",
+			"git -C $GIT_DIR config zoekt.archived 0",
+			"git -C $GIT_DIR config zoekt.fork 0",
+			"git -C $GIT_DIR config zoekt.latestCommitDate 1",
+			"git -C $GIT_DIR config zoekt.name test/repo",
+			"git -C $GIT_DIR config zoekt.priority 0",
+			"git -C $GIT_DIR config zoekt.public 0",
+			"git -C $GIT_DIR config zoekt.repoid 0",
+			"git -C $GIT_DIR config zoekt.tenantID 42",
+			"zoekt-git-index -submodules=false -branches HEAD -file_limit 1048576 -disable_ctags $GIT_DIR",
 		},
 	}, {
 		name: "minimal-id",
@@ -513,20 +513,20 @@ func TestIndex(t *testing.T) {
 			},
 		},
 		want: []string{
-			"git -c init.defaultBranch=nonExistentBranchBB0FOFCH32 init --bare $TMPDIR/test%2Frepo.git",
-			"git -C $TMPDIR/test%2Frepo.git config --add http.extraHeader X-Sourcegraph-Actor-UID: internal",
-			"git -C $TMPDIR/test%2Frepo.git config --add http.extraHeader X-Sourcegraph-Tenant-ID: 1",
-			"git -C $TMPDIR/test%2Frepo.git -c protocol.version=2 fetch --depth=1 --no-tags --filter=blob:limit=1048577 http://api.test/.internal/git/test/repo deadbeef",
-			"git -C $TMPDIR/test%2Frepo.git update-ref HEAD deadbeef",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.archived 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.fork 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.latestCommitDate 1",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.name test/repo",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.priority 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.public 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.repoid 123",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.tenantID 1",
-			"zoekt-git-index -submodules=false -branches HEAD -file_limit 1048576 -disable_ctags $TMPDIR/test%2Frepo.git",
+			"git -c init.defaultBranch=nonExistentBranchBB0FOFCH32 init --bare $GIT_DIR",
+			"git -C $GIT_DIR config --add http.extraHeader X-Sourcegraph-Actor-UID: internal",
+			"git -C $GIT_DIR config --add http.extraHeader X-Sourcegraph-Tenant-ID: 1",
+			"git -C $GIT_DIR -c protocol.version=2 fetch --depth=1 --no-tags --filter=blob:limit=1048577 http://api.test/.internal/git/test/repo deadbeef",
+			"git -C $GIT_DIR update-ref HEAD deadbeef",
+			"git -C $GIT_DIR config zoekt.archived 0",
+			"git -C $GIT_DIR config zoekt.fork 0",
+			"git -C $GIT_DIR config zoekt.latestCommitDate 1",
+			"git -C $GIT_DIR config zoekt.name test/repo",
+			"git -C $GIT_DIR config zoekt.priority 0",
+			"git -C $GIT_DIR config zoekt.public 0",
+			"git -C $GIT_DIR config zoekt.repoid 123",
+			"git -C $GIT_DIR config zoekt.tenantID 1",
+			"zoekt-git-index -submodules=false -branches HEAD -file_limit 1048576 -disable_ctags $GIT_DIR",
 		},
 	}, {
 		name: "all",
@@ -547,23 +547,23 @@ func TestIndex(t *testing.T) {
 			},
 		},
 		want: []string{
-			"git -c init.defaultBranch=nonExistentBranchBB0FOFCH32 init --bare $TMPDIR/test%2Frepo.git",
-			"git -C $TMPDIR/test%2Frepo.git config --add http.extraHeader X-Sourcegraph-Actor-UID: internal",
-			"git -C $TMPDIR/test%2Frepo.git config --add http.extraHeader X-Sourcegraph-Tenant-ID: 1",
-			"git -C $TMPDIR/test%2Frepo.git -c protocol.version=2 fetch --depth=1 --no-tags http://api.test/.internal/git/test/repo deadbeef feebdaed",
-			"git -C $TMPDIR/test%2Frepo.git update-ref HEAD deadbeef",
-			"git -C $TMPDIR/test%2Frepo.git update-ref refs/heads/dev feebdaed",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.archived 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.fork 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.latestCommitDate 1",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.name test/repo",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.priority 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.public 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.repoid 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.tenantID 1",
+			"git -c init.defaultBranch=nonExistentBranchBB0FOFCH32 init --bare $GIT_DIR",
+			"git -C $GIT_DIR config --add http.extraHeader X-Sourcegraph-Actor-UID: internal",
+			"git -C $GIT_DIR config --add http.extraHeader X-Sourcegraph-Tenant-ID: 1",
+			"git -C $GIT_DIR -c protocol.version=2 fetch --depth=1 --no-tags http://api.test/.internal/git/test/repo deadbeef feebdaed",
+			"git -C $GIT_DIR update-ref HEAD deadbeef",
+			"git -C $GIT_DIR update-ref refs/heads/dev feebdaed",
+			"git -C $GIT_DIR config zoekt.archived 0",
+			"git -C $GIT_DIR config zoekt.fork 0",
+			"git -C $GIT_DIR config zoekt.latestCommitDate 1",
+			"git -C $GIT_DIR config zoekt.name test/repo",
+			"git -C $GIT_DIR config zoekt.priority 0",
+			"git -C $GIT_DIR config zoekt.public 0",
+			"git -C $GIT_DIR config zoekt.repoid 0",
+			"git -C $GIT_DIR config zoekt.tenantID 1",
 			"zoekt-git-index -submodules=false -incremental -branches HEAD,dev " +
 				"-file_limit 1048576 -parallelism 4 -index /data/index -require_ctags -large_file foo -large_file bar " +
-				"$TMPDIR/test%2Frepo.git",
+				"$GIT_DIR",
 		},
 	}, {
 		name: "delta",
@@ -597,37 +597,44 @@ func TestIndex(t *testing.T) {
 			},
 		},
 		want: []string{
-			"git -c init.defaultBranch=nonExistentBranchBB0FOFCH32 init --bare $TMPDIR/test%2Frepo.git",
-			"git -C $TMPDIR/test%2Frepo.git config --add http.extraHeader X-Sourcegraph-Actor-UID: internal",
-			"git -C $TMPDIR/test%2Frepo.git config --add http.extraHeader X-Sourcegraph-Tenant-ID: 1",
-			"git -C $TMPDIR/test%2Frepo.git -c protocol.version=2 fetch --depth=1 --no-tags http://api.test/.internal/git/test/repo deadbeef feebdaed 12345678 oldhead olddev oldrelease",
-			"git -C $TMPDIR/test%2Frepo.git update-ref HEAD deadbeef",
-			"git -C $TMPDIR/test%2Frepo.git update-ref refs/heads/dev feebdaed",
-			"git -C $TMPDIR/test%2Frepo.git update-ref refs/heads/release 12345678",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.archived 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.fork 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.latestCommitDate 1",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.name test/repo",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.priority 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.public 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.repoid 0",
-			"git -C $TMPDIR/test%2Frepo.git config zoekt.tenantID 1",
+			"git -c init.defaultBranch=nonExistentBranchBB0FOFCH32 init --bare $GIT_DIR",
+			"git -C $GIT_DIR config --add http.extraHeader X-Sourcegraph-Actor-UID: internal",
+			"git -C $GIT_DIR config --add http.extraHeader X-Sourcegraph-Tenant-ID: 1",
+			"git -C $GIT_DIR -c protocol.version=2 fetch --depth=1 --no-tags http://api.test/.internal/git/test/repo deadbeef feebdaed 12345678 oldhead olddev oldrelease",
+			"git -C $GIT_DIR update-ref HEAD deadbeef",
+			"git -C $GIT_DIR update-ref refs/heads/dev feebdaed",
+			"git -C $GIT_DIR update-ref refs/heads/release 12345678",
+			"git -C $GIT_DIR config zoekt.archived 0",
+			"git -C $GIT_DIR config zoekt.fork 0",
+			"git -C $GIT_DIR config zoekt.latestCommitDate 1",
+			"git -C $GIT_DIR config zoekt.name test/repo",
+			"git -C $GIT_DIR config zoekt.priority 0",
+			"git -C $GIT_DIR config zoekt.public 0",
+			"git -C $GIT_DIR config zoekt.repoid 0",
+			"git -C $GIT_DIR config zoekt.tenantID 1",
 			"zoekt-git-index -submodules=false -incremental -branches HEAD,dev,release " +
 				"-delta -delta_threshold 22 -file_limit 1048576 -parallelism 4 -index /data/index -require_ctags -large_file foo -large_file bar " +
-				"$TMPDIR/test%2Frepo.git",
+				"$GIT_DIR",
 		},
 	}}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var got []string
+			var gitDir string
 			runCmd := func(c *exec.Cmd) error {
 				if c.Env != nil {
 					t.Fatal("expected nil Env for command. Tenant Enforcement relies on us inheritting the parent process environment.")
 				}
 
 				cmd := strings.Join(c.Args, " ")
-				cmd = strings.ReplaceAll(cmd, filepath.Clean(os.TempDir()), "$TMPDIR")
+				if gitDir == "" {
+					gitDir = c.Args[len(c.Args)-1] // git init --bare <dir>
+					require.Equal(t, filepath.Clean(os.TempDir()), filepath.Dir(gitDir))
+					require.DirExists(t, gitDir)
+					require.True(t, strings.HasSuffix(gitDir, ".git"))
+				}
+				cmd = strings.ReplaceAll(cmd, gitDir, "$GIT_DIR")
 				got = append(got, cmd)
 				return nil
 			}
@@ -648,6 +655,7 @@ func TestIndex(t *testing.T) {
 			if err := gitIndex(context.Background(), c, &tc.args, sourcegraphNop{}, logtest.Scoped(t)); err != nil {
 				t.Fatal(err)
 			}
+			require.NoDirExists(t, gitDir)
 			if !cmp.Equal(got, tc.want) {
 				t.Errorf("git mismatch (-want +got):\n%s", cmp.Diff(tc.want, got, splitargs))
 			}

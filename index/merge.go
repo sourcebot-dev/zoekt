@@ -1,9 +1,8 @@
 package index
 
 import (
-	"crypto/sha1"
+	"crypto/sha256"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -31,7 +30,7 @@ func Merge(dstDir string, files ...IndexFile) (tmpName, dstName string, _ error)
 		return "", "", err
 	}
 
-	hasher := sha1.New()
+	hasher := sha256.New()
 	for _, d := range ds {
 		for i, md := range d.repoMetaData {
 			if d.repoMetaData[i].Tombstone {
@@ -305,11 +304,4 @@ func addDocument(d *indexData, ib *ShardBuilder, repoID int, docID uint32) error
 		}
 	}
 	return ib.Add(doc)
-}
-
-// copied from builder package to avoid circular imports.
-func hashString(s string) string {
-	h := sha1.New()
-	_, _ = io.WriteString(h, s)
-	return fmt.Sprintf("%x", h.Sum(nil))
 }

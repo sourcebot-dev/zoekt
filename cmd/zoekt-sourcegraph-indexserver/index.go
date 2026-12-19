@@ -3,14 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha1"
 	"errors"
 	"fmt"
-	"io"
-	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -189,7 +185,8 @@ func gitIndex(ctx context.Context, c gitIndexConfig, o *indexArgs, sourcegraph S
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
-	gitDir, err := tmpGitDir(o.Name)
+	// Each job owns its scratch repository, even when jobs for the same repo overlap.
+	gitDir, err := os.MkdirTemp("", "zoekt-*.git")
 	if err != nil {
 		return err
 	}
@@ -434,22 +431,6 @@ func priorBranches(c gitIndexConfig, o *indexArgs) ([]zoekt.RepositoryBranch, er
 	}
 
 	return existingRepository.Branches, nil
-}
-
-func tmpGitDir(name string) (string, error) {
-	abs := url.QueryEscape(name)
-	if len(abs) > 200 {
-		h := sha1.New()
-		_, _ = io.WriteString(h, abs)
-		abs = abs[:200] + fmt.Sprintf("%x", h.Sum(nil))[:8]
-	}
-	dir := filepath.Join(os.TempDir(), abs+".git")
-	if _, err := os.Stat(dir); err == nil {
-		if err := os.RemoveAll(dir); err != nil {
-			return "", err
-		}
-	}
-	return dir, nil
 }
 
 // FromProto converts a ZoektIndexOptions proto message into an IndexOptions struct.

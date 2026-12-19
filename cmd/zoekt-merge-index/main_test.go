@@ -30,7 +30,7 @@ func TestMerge(t *testing.T) {
 	require.NoError(t, err)
 	// The name of the compound shard is based on the merged repos, so it should be
 	// stable
-	require.Equal(t, filepath.Base(cs), "compound-ea9613e2ffba7d7361856aebfca75fb714856509_v17.00000.zoekt")
+	require.Equal(t, "compound-44d764a6dcaa2af32d75a2a08e3c85ae0276ad0f6fb6eaac67f8a6de91e532d1_v17.00000.zoekt", filepath.Base(cs))
 
 	ss, err := search.NewDirectorySearcher(dir)
 	require.NoError(t, err)

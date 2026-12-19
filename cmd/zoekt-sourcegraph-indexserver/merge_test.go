@@ -1,7 +1,7 @@
 package main
 
 import (
-	"crypto/sha1"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -104,7 +104,7 @@ func TestCallMerge(t *testing.T) {
 
 	// We mock the merge process by deleting the input shards and creating an empty
 	// compound shard with a proper name.
-	h := sha1.New()
+	h := sha256.New()
 	for _, a := range args {
 		h.Write([]byte(filepath.Base(a)))
 		h.Write([]byte{0})
