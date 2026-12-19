@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"os"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -1256,12 +1255,7 @@ func (s *shardedSearcher) replace(shards map[string]zoekt.Searcher) {
 }
 
 func loadShard(fn string) (zoekt.Searcher, error) {
-	f, err := os.Open(fn)
-	if err != nil {
-		return nil, err
-	}
-
-	iFile, err := index.NewIndexFile(f)
+	iFile, err := index.OpenIndexFile(fn)
 	if err != nil {
 		return nil, err
 	}

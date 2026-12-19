@@ -1228,3 +1228,23 @@ func TestOptions_shardName(t *testing.T) {
 		t.Fatalf("expected shard name to be with no tenant:\ngot:  %q\nwant: %q", got, want)
 	}
 }
+
+func TestHeapProfilePrivateReplacement(t *testing.T) {
+	dir := t.TempDir()
+	external := filepath.Join(t.TempDir(), "other")
+	require.NoError(t, os.WriteFile(external, []byte("keep"), 0o600))
+	name := filepath.Join(dir, "indexmemory.prof.0")
+	require.NoError(t, os.Symlink(external, name))
+	require.NoError(t, writeHeapProfile(dir, 0))
+	info, err := os.Lstat(name)
+	require.NoError(t, err)
+	require.True(t, info.Mode().IsRegular())
+	require.Zero(t, info.Mode().Perm()&0o077)
+	require.Positive(t, info.Size())
+	data, err := os.ReadFile(external)
+	require.NoError(t, err)
+	require.Equal(t, "keep", string(data))
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+}

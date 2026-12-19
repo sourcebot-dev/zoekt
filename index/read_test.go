@@ -469,3 +469,44 @@ func BenchmarkReadMetadata(b *testing.B) {
 		}
 	}
 }
+
+func TestShardFilesStayInDirectory(t *testing.T) {
+	dir := t.TempDir()
+	shard := filepath.Join(dir, "test.zoekt")
+	external := filepath.Join(t.TempDir(), "other")
+	if err := os.WriteFile(external, []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(external, shard); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := OpenIndexFile(shard); err == nil {
+		f.Close()
+		t.Fatal("opened external shard")
+	}
+	if err := os.Symlink(external, shard+".meta"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readMetadataSidecar(shard); err == nil {
+		t.Fatal("read external metadata")
+	}
+}
+
+func TestOpenIndexFileKeepsSidecarPath(t *testing.T) {
+	dir := t.TempDir()
+	shard := filepath.Join(dir, "test.zoekt")
+	if err := os.WriteFile(shard, []byte("shard"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shard+".meta", []byte("meta"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := OpenIndexFile(shard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if got, err := readMetadataSidecar(f.Name()); err != nil || string(got) != "meta" {
+		t.Fatalf("metadata for %s = %q, %v", f.Name(), got, err)
+	}
+}
