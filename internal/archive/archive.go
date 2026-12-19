@@ -12,6 +12,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/sourcegraph/zoekt/internal/httpfetch"
 )
 
 type Archive interface {
@@ -133,7 +135,7 @@ func detectContentType(r io.Reader) (string, io.Reader, error) {
 // OpenReader returns a reader for the archive at the URL u.
 func OpenReader(u string) (io.ReadCloser, error) {
 	if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
-		resp, err := http.Get(u)
+		resp, err := httpfetch.Archive(u)
 		if err != nil {
 			return nil, err
 		}

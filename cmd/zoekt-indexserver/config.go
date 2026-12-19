@@ -17,10 +17,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"math/rand"
-	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -28,6 +28,8 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+
+	"github.com/sourcegraph/zoekt/internal/httpfetch"
 )
 
 type ConfigEntry struct {
@@ -82,13 +84,20 @@ func readConfigURL(u string) ([]ConfigEntry, error) {
 	var readErr error
 
 	if isHTTP(u) {
-		rep, err := http.Get(u)
+		rep, err := httpfetch.Config(u)
 		if err != nil {
 			return nil, err
 		}
 		defer rep.Body.Close()
 
-		body, readErr = io.ReadAll(rep.Body)
+		if rep.StatusCode < 200 || rep.StatusCode >= 300 {
+			return nil, fmt.Errorf("mirror config returned HTTP %d", rep.StatusCode)
+		}
+		const maxConfigBytes = 16 << 20
+		body, readErr = io.ReadAll(io.LimitReader(rep.Body, maxConfigBytes+1))
+		if len(body) > maxConfigBytes {
+			return nil, fmt.Errorf("mirror config exceeds %d bytes", maxConfigBytes)
+		}
 	} else {
 		body, readErr = os.ReadFile(u)
 	}
