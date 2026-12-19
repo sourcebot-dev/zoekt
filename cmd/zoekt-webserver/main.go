@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -66,13 +67,20 @@ import (
 const logFormat = "2006-01-02T15-04-05.999999999Z07"
 
 func divertLogs(dir string, interval time.Duration) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		log.Fatalf("open log directory: %v", err)
+	}
+	defer root.Close()
+
 	t := time.NewTicker(interval)
 	var last *os.File
 	for {
-		nm := filepath.Join(dir, fmt.Sprintf("zoekt-webserver.%s.%d.log", time.Now().Format(logFormat), os.Getpid()))
+		name := fmt.Sprintf("zoekt-webserver.%s.%d.log", time.Now().Format(logFormat), os.Getpid())
+		nm := filepath.Join(dir, name)
 		fmt.Fprintf(os.Stderr, "writing logs to %s\n", nm)
 
-		f, err := os.Create(nm)
+		f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			// There is not much we can do now.
 			fmt.Fprintf(os.Stderr, "can't create output file %s: %v\n", nm, err)
@@ -80,7 +88,11 @@ func divertLogs(dir string, interval time.Duration) {
 		}
 
 		log.SetOutput(f)
-		last.Close()
+		if last != nil {
+			if err := last.Close(); err != nil {
+				log.Printf("close previous log: %v", err)
+			}
+		}
 
 		last = f
 
@@ -91,20 +103,29 @@ func divertLogs(dir string, interval time.Duration) {
 const templateExtension = ".html.tpl"
 
 func loadTemplates(tpl *template.Template, dir string) error {
-	fs, err := filepath.Glob(dir + "/*" + templateExtension)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
-		log.Fatalf("Glob: %v", err)
+		// Like the old glob, keep built-in templates if there is no
+		// override directory. OpenRoot can return a plain error for a file.
+		info, statErr := os.Stat(dir)
+		if errors.Is(statErr, os.ErrNotExist) || errors.Is(statErr, unix.ENOTDIR) || (statErr == nil && !info.IsDir()) {
+			return nil
+		}
+		return err
 	}
+	defer root.Close()
 
-	log.Printf("loading templates: %v", fs)
-	for _, fn := range fs {
-		content, err := os.ReadFile(fn)
+	names, err := fs.Glob(root.FS(), "*"+templateExtension)
+	if err != nil {
+		return err
+	}
+	log.Printf("loading templates from %s: %v", dir, names)
+	for _, fn := range names {
+		content, err := root.ReadFile(fn)
 		if err != nil {
 			return err
 		}
-
-		base := filepath.Base(fn)
-		base = strings.TrimSuffix(base, templateExtension)
+		base := strings.TrimSuffix(fn, templateExtension)
 		if _, err := tpl.New(base).Parse(string(content)); err != nil {
 			return fmt.Errorf("template.Parse(%s): %v", fn, err)
 		}
@@ -117,13 +138,23 @@ func writeTemplates(dir string) error {
 		return fmt.Errorf("must set --template_dir")
 	}
 
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
 	for k, v := range web.TemplateText {
-		nm := filepath.Join(dir, k+templateExtension)
-		if err := os.WriteFile(nm, []byte(v), 0o644); err != nil {
+		if err := root.WriteFile(k+templateExtension, []byte(v), 0o600); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// A separate indexing process may share the webserver's group.
+func ensureIndexDir(dir string) error {
+	return os.MkdirAll(dir, 0o750)
 }
 
 func main() {
@@ -186,7 +217,7 @@ func main() {
 	// Tune GOMAXPROCS to match Linux container CPU quota.
 	_, _ = maxprocs.Set()
 
-	if err := os.MkdirAll(*indexDir, 0o755); err != nil {
+	if err := ensureIndexDir(*indexDir); err != nil {
 		log.Fatal(err)
 	}
 
