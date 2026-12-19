@@ -105,6 +105,12 @@ const templateExtension = ".html.tpl"
 func loadTemplates(tpl *template.Template, dir string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
+		// Like the old glob, keep built-in templates if there is no
+		// override directory. OpenRoot can return a plain error for a file.
+		info, statErr := os.Stat(dir)
+		if errors.Is(statErr, os.ErrNotExist) || errors.Is(statErr, unix.ENOTDIR) || (statErr == nil && !info.IsDir()) {
+			return nil
+		}
 		return err
 	}
 	defer root.Close()

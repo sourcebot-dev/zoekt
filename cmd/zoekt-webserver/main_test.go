@@ -81,3 +81,20 @@ func TestTemplateDirectory(t *testing.T) {
 		t.Fatal("loaded a template outside the template directory")
 	}
 }
+
+func TestLoadTemplatesWithoutOverrideDirectory(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, []byte("unused"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(dir, "missing"), file} {
+		tpl := template.Must(template.New("builtin").Parse("default"))
+		if err := loadTemplates(tpl, path); err != nil {
+			t.Errorf("optional directory %q: %v", path, err)
+		}
+		if len(tpl.Templates()) != 1 || tpl.Lookup("builtin") == nil {
+			t.Errorf("changed built-in templates for %q", path)
+		}
+	}
+}
