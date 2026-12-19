@@ -294,10 +294,7 @@ func main() {
 	handler = grpcutil.MultiplexGRPC(grpcServer, handler)
 	handler = corsHandler(handler, *corsOrigin)
 
-	srv := &http.Server{
-		Addr:    *listen,
-		Handler: handler,
-	}
+	srv := newWebServer(*listen, handler)
 
 	go func() {
 		sglog.Scoped("server").Info("starting server", sglog.Stringp("address", listen))
@@ -325,6 +322,17 @@ func main() {
 		if err := shutdownOnSignal(srv); err != nil {
 			log.Fatalf("http.Server.Shutdown: %v", err)
 		}
+	}
+}
+
+func newWebServer(addr string, handler http.Handler) *http.Server {
+	// Bound slow headers and idle keep-alives. Streaming searches use
+	// request deadlines and can outlive a server-wide write timeout.
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
 	}
 }
 
